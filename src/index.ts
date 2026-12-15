@@ -9,6 +9,7 @@ import {
   agentInvoke,
   DEFAULT_TAIL,
 } from "./t3n.js";
+import { validateCustomerRecord, validateRules } from "./validate.js";
 
 const server = new McpServer(
   { name: "t3-vault", version: "0.1.0" },
@@ -46,6 +47,12 @@ server.tool(
   "The record becomes unreadable to everyone afterwards — including the caller. Only yes/no questions are possible.",
   { record: z.record(z.string(), z.unknown()).describe("The private record as a structured JSON object, e.g. {full_name, date_of_birth, national_id:{...}, account:{...}}") },
   async ({ record }) => {
+    // Full client-side mirror of the contract's validation: a rejection here
+    // costs nothing; the same rejection inside the enclave still burns credits.
+    const problems = validateCustomerRecord(record);
+    if (problems.length) {
+      throw new Error("Record rejected before sending (no credits burned):\n- " + problems.join("\n- "));
+    }
     return withOwnerSession(async (s) => {
     let stored;
     try {
@@ -129,19 +136,9 @@ server.tool(
     piiDid: z.string().optional().describe("Record owner's DID. Defaults to T3N_TENANT_DID env."),
   },
   async ({ rules, agentApiKey, piiDid }) => {
-    // Validate rules BEFORE the call: the enclave rejects unknown keys and false booleans,
-    // and a rejected call still burns the agent's credits (~25 per check).
-    const KNOWN_RULES = new Set(["min_age", "residency_in", "nationality_in", "kyc_verified", "id_not_expired", "min_balance_cents", "min_monthly_income_cents", "account_open_min_months", "employed"]);
-    const BOOL_RULES = new Set(["kyc_verified", "id_not_expired", "employed"]);
-    const problems: string[] = [];
-    for (const [k, v] of Object.entries(rules)) {
-      if (!KNOWN_RULES.has(k)) problems.push(`unknown rule '${k}' (supported: ${[...KNOWN_RULES].join(", ")})`);
-      else if (BOOL_RULES.has(k)) {
-        if (v !== true) problems.push(`'${k}' only accepts true — omit the rule instead of sending ${JSON.stringify(v)}`);
-      } else if (k === "residency_in" || k === "nationality_in") {
-        if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x.length !== 2)) problems.push(`'${k}' must be an array of 2-letter country codes, e.g. ["GB", "IE"]`);
-      } else if (typeof v !== "number" || !Number.isInteger(v) || v < 0) problems.push(`'${k}' must be a non-negative integer`);
-    }
+    // Validate rules BEFORE the call: the enclave rejects unknown keys, false booleans
+    // and empty rulesets, and a rejected call still burns the agent's credits (~25 per check).
+    const problems = validateRules(rules);
     if (problems.length) throw new Error("Invalid rules (nothing was sent to the enclave, no credits burned):\n- " + problems.join("\n- "));
     const apiKey = agentApiKey ?? process.env.AGENT_API_KEY;
     if (!apiKey) throw new Error("AGENT_API_KEY is not set and no agentApiKey was passed.");
@@ -169,10 +166,11 @@ server.tool(
       }
       if (/HTTP 403/.test(msg)) {
         throw new Error(
-          "The node refused the agent's call (HTTP 403; the SDK hides the reason). The three known causes:\n" +
+          "The node refused the agent's call (HTTP 403; the SDK hides the reason). The known causes:\n" +
           "1) The agent is out of credits — fund it: npx -p @terminal3/t3n-sdk t3n agent fund --agent <agentDid> --amount 500000000 --env testnet (a check costs roughly 25 credits).\n" +
           "2) No delegation grant for this agent — call the vault_grant tool with the agent's DID.\n" +
           "3) No record stored for the pii_did yet — call vault_store first.\n" +
+          "4) The rules were rejected by the contract (unknown key, false boolean, or empty ruleset).\n" +
           "Check vault_audit to see the recorded outcome. Original error: " + msg.slice(0, 160),
         );
       }
