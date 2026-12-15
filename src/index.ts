@@ -83,7 +83,7 @@ server.tool(
         text: JSON.stringify({
           stored: true,
           sealed_for: s.tenantDid,
-          note: "The record is now sealed inside the enclave. Nobody — including this server — can read it back. Use vault_ask for yes/no questions and vault_grant to let another agent ask them.",
+          note: "The record is now sealed inside the enclave. Nobody — including this server — can read it back. Storing again replaces this record. Use vault_ask for yes/no questions and vault_grant to let another agent ask them.",
         }, null, 2),
       }],
     };
