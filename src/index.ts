@@ -85,13 +85,14 @@ server.tool(
 
 server.tool(
   "vault_grant",
-  "Delegate a single vault function (usually 'check') to another agent DID, scoped to this contract. " +
-  "The grant is the whole authorization: without it the node refuses the agent's call.",
+  "Delegate the vault 'check' function to another agent DID, scoped to this contract. " +
+  "The grant is the whole authorization: without it the node refuses the agent's call. " +
+  "Only 'check' is grantable — the contract reserves 'store' and 'forget' for the data owner acting for themselves.",
   {
-    agentDid: z.string().describe("The grantee agent's DID, e.g. did:t3n:..."),
-    functionName: z.enum(["check", "store", "forget"]).default("check").describe("Exactly one function per grant row."),
+    agentDid: z.string().regex(/^did:t3n:[0-9a-f]{40}$/, "must be a T3N agent DID like did:t3n:<40 hex chars>").describe("The grantee agent's DID."),
   },
-  async ({ agentDid, functionName }) => {
+  async ({ agentDid }) => {
+    const functionName = "check";
     return withOwnerSession(async (s) => {
     const { fanOutGrant } = await import("@terminal3/t3n-sdk");
     await s.t3n.updateMemberDelegation(
@@ -109,7 +110,7 @@ server.tool(
           function: functionName,
           contract: s.contractName,
           version: s.contractVersion,
-          note: "Grants expire after 90 days by default; renew with the same call.",
+          note: "Grants expire after 90 days by default; renew with the same call. The contract only honors delegated 'check' calls.",
         }, null, 2),
       }],
     };
@@ -123,11 +124,25 @@ server.tool(
   "Runs as the configured agent (AGENT_API_KEY) on behalf of the record owner (T3N_TENANT_DID), billing the agent's own credits. " +
   "The agent cannot see or retrieve the underlying record.",
   {
-    rules: z.record(z.string(), z.unknown()).describe("Rules to evaluate, e.g. {min_age:18, residency_in:['GB'], kyc_verified:true, min_monthly_income_cents:300000}"),
+    rules: z.record(z.string(), z.unknown()).describe("Rules to evaluate. Supported keys: min_age (number), residency_in (array of country codes), nationality_in (array), kyc_verified (true), id_not_expired (true), min_balance_cents (number), min_monthly_income_cents (number), account_open_min_months (number), employed (true). Boolean rules only accept true — omit a rule instead of sending false. Unknown keys are rejected."),
     agentApiKey: z.string().optional().describe("Agent key (t3n_key_...). Defaults to AGENT_API_KEY env."),
     piiDid: z.string().optional().describe("Record owner's DID. Defaults to T3N_TENANT_DID env."),
   },
   async ({ rules, agentApiKey, piiDid }) => {
+    // Validate rules BEFORE the call: the enclave rejects unknown keys and false booleans,
+    // and a rejected call still burns the agent's credits (~25 per check).
+    const KNOWN_RULES = new Set(["min_age", "residency_in", "nationality_in", "kyc_verified", "id_not_expired", "min_balance_cents", "min_monthly_income_cents", "account_open_min_months", "employed"]);
+    const BOOL_RULES = new Set(["kyc_verified", "id_not_expired", "employed"]);
+    const problems: string[] = [];
+    for (const [k, v] of Object.entries(rules)) {
+      if (!KNOWN_RULES.has(k)) problems.push(`unknown rule '${k}' (supported: ${[...KNOWN_RULES].join(", ")})`);
+      else if (BOOL_RULES.has(k)) {
+        if (v !== true) problems.push(`'${k}' only accepts true — omit the rule instead of sending ${JSON.stringify(v)}`);
+      } else if (k === "residency_in" || k === "nationality_in") {
+        if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x.length !== 2)) problems.push(`'${k}' must be an array of 2-letter country codes, e.g. ["GB", "IE"]`);
+      } else if (typeof v !== "number" || !Number.isInteger(v) || v < 0) problems.push(`'${k}' must be a non-negative integer`);
+    }
+    if (problems.length) throw new Error("Invalid rules (nothing was sent to the enclave, no credits burned):\n- " + problems.join("\n- "));
     const apiKey = agentApiKey ?? process.env.AGENT_API_KEY;
     if (!apiKey) throw new Error("AGENT_API_KEY is not set and no agentApiKey was passed.");
     const ownerDid = piiDid ?? process.env.T3N_TENANT_DID;

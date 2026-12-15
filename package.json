@@ -32,5 +32,6 @@
   "repository": "github:skaper7010/t3-vault",
   "engines": {
     "node": ">=18"
-  }
+  },
+  "test": "node test/mcp-client-test.mjs"
 }
