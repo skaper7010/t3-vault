@@ -1,0 +1,30 @@
+# Smithery configuration: https://smithery.ai/docs
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      t3nApiKey:
+        type: string
+        title: T3N API Key
+        description: Developer key from https://www.terminal3.io/claim-page
+      agentApiKey:
+        type: string
+        title: Agent API Key
+        description: Org agent key (t3n_key_...), used by vault_ask
+      tenantDid:
+        type: string
+        title: Tenant DID
+        description: Your did:t3n:... tenant identity
+    required:
+      - t3nApiKey
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['dist/index.js'],
+      env: {
+        T3N_API_KEY: config.t3nApiKey,
+        AGENT_API_KEY: config.agentApiKey || '',
+        T3N_TENANT_DID: config.tenantDid || ''
+      }
+    })
