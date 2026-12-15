@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
-  getOwnerSession,
+  withOwnerSession,
   agentInvoke,
   DEFAULT_TAIL,
 } from "./t3n.js";
@@ -25,7 +25,7 @@ server.tool(
   "Show the tenant DID this server is authenticated as, the vault contract name and version.",
   {},
   async () => {
-    const s = await getOwnerSession();
+    const s = await withOwnerSession((x) => Promise.resolve(x));
     return {
       content: [{
         type: "text" as const,
@@ -46,7 +46,7 @@ server.tool(
   "The record becomes unreadable to everyone afterwards — including the caller. Only yes/no questions are possible.",
   { record: z.record(z.string(), z.unknown()).describe("The private record as a structured JSON object, e.g. {full_name, date_of_birth, national_id:{...}, account:{...}}") },
   async ({ record }) => {
-    const s = await getOwnerSession();
+    return withOwnerSession(async (s) => {
     let stored;
     try {
       stored = await s.t3n.executeAndDecode({
@@ -79,6 +79,7 @@ server.tool(
         }, null, 2),
       }],
     };
+    });
   },
 );
 
@@ -91,7 +92,7 @@ server.tool(
     functionName: z.enum(["check", "store", "forget"]).default("check").describe("Exactly one function per grant row."),
   },
   async ({ agentDid, functionName }) => {
-    const s = await getOwnerSession();
+    return withOwnerSession(async (s) => {
     const { fanOutGrant } = await import("@terminal3/t3n-sdk");
     await s.t3n.updateMemberDelegation(
       fanOutGrant(
@@ -112,6 +113,7 @@ server.tool(
         }, null, 2),
       }],
     };
+    });
   },
 );
 
@@ -130,15 +132,30 @@ server.tool(
     if (!apiKey) throw new Error("AGENT_API_KEY is not set and no agentApiKey was passed.");
     const ownerDid = piiDid ?? process.env.T3N_TENANT_DID;
     if (!ownerDid) throw new Error("T3N_TENANT_DID is not set and no piiDid was passed.");
-    const s = await getOwnerSession(); // for contract name/version consistency
-    const result = await agentInvoke({
-      apiKey,
-      contractId: s.contractName,
-      contractVersion: s.contractVersion,
-      functionName: "check",
-      piiDid: ownerDid,
-      input: { rules },
-    });
+    const s = await withOwnerSession((x) => Promise.resolve(x)); // for contract name/version consistency
+    let result;
+    try {
+      result = await agentInvoke({
+        apiKey,
+        contractId: s.contractName,
+        contractVersion: s.contractVersion,
+        functionName: "check",
+        piiDid: ownerDid,
+        input: { rules },
+      });
+    } catch (err) {
+      const msg = String((err as Error).message ?? err);
+      if (/HTTP 403/.test(msg)) {
+        throw new Error(
+          "The node refused the agent's call (HTTP 403; the SDK hides the reason). The three known causes:\n" +
+          "1) The agent is out of credits — fund it: npx -p @terminal3/t3n-sdk t3n agent fund --agent <agentDid> --amount 500000000 --env testnet (a check costs roughly 25 credits).\n" +
+          "2) No delegation grant for this agent — call the vault_grant tool with the agent's DID.\n" +
+          "3) No record stored for the pii_did yet — call vault_store first.\n" +
+          "Check vault_audit to see the recorded outcome. Original error: " + msg.slice(0, 160),
+        );
+      }
+      throw err;
+    }
     return {
       content: [{
         type: "text" as const,
@@ -153,13 +170,14 @@ server.tool(
   "Read the tamper-evident activity log: who called what, on whose behalf, with what outcome.",
   { limit: z.number().int().min(1).max(100).default(20) },
   async ({ limit }) => {
-    const s = await getOwnerSession();
+    return withOwnerSession(async (s) => {
     const page = await s.t3n.getActivityLog({ limit });
     const rows = (page.entries ?? []).map((e) => ({
       actor: e.actor, on_behalf_of: e.on_behalf_of, function: e.function,
       outcome: e.outcome, caller_type: e.caller_type, custom: e.custom,
     }));
     return { content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }] };
+    });
   },
 );
 

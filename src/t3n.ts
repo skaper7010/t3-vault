@@ -66,6 +66,24 @@ export function getOwnerSession(): Promise<Session> {
   return sessionPromise;
 }
 
+/**
+ * Run `fn` with the owner session. If the cached session has gone stale
+ * (auth/session errors after long idle — the server may run for days),
+ * rebuild it once and retry, then keep the new session cached.
+ */
+export async function withOwnerSession<T>(fn: (s: Session) => Promise<T>): Promise<T> {
+  try {
+    return await fn(await getOwnerSession());
+  } catch (err) {
+    const msg = String((err as Error).message ?? err);
+    if (/handshake|authenticat|session expired|unauthorized|HTTP 401/i.test(msg)) {
+      sessionPromise = null;
+      return fn(await getOwnerSession());
+    }
+    throw err;
+  }
+}
+
 /** Fresh agent session from an agent key (AGT ApiKey like t3n_key_...). */
 export async function getAgentSession(apiKey: string): Promise<Session> {
   return buildSession(apiKey);
