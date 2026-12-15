@@ -5,9 +5,22 @@
 type Problems = string[];
 
 const COUNTRY = (s: unknown): boolean => typeof s === "string" && s.length === 2 && /^[A-Z]{2}$/.test(s);
-const DATE = (s: unknown): boolean =>
-  typeof s === "string" && s.length === 10 && s[4] === "-" && s[7] === "-" &&
-  /^\d{4}$/.test(s.slice(0, 4)) && /^\d{2}$/.test(s.slice(5, 7)) && /^\d{2}$/.test(s.slice(8, 10));
+const U32_MAX = 4294967295;
+const SAFE_I64 = 9007199254740991; // Number.MAX_SAFE_INTEGER — practical bound for i64 fields over JSON
+const INT = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v);
+function daysInMonth(y: number, m: number): number {
+  if (m === 2) return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28;
+  if (m === 4 || m === 6 || m === 9 || m === 11) return 30;
+  return 31;
+}
+// Exact mirror of the contract's parse_date: shape, numeric parts, real calendar (incl. leap years).
+const DATE = (s: unknown): boolean => {
+  if (typeof s !== "string" || s.length !== 10 || s[4] !== "-" || s[7] !== "-") return false;
+  const y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
+  if (!(m >= 1 && m <= 12)) return false;
+  return d >= 1 && d <= daysInMonth(y, m);
+};
 const NON_EMPTY = (s: unknown): boolean => typeof s === "string" && s.trim().length > 0;
 const UINT = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
@@ -47,7 +60,8 @@ export function validateCustomerRecord(record: unknown): Problems {
     const allowedA = ["line1", "line2", "city", "postcode", "country"];
     const extraA = Object.keys(addr).filter((k) => !allowedA.includes(k));
     if (extraA.length) p.push(`residential_address: unknown field(s) ${extraA.join(", ")}`);
-    for (const k of ["line1", "city", "postcode"] as const) if (!NON_EMPTY(addr[k])) p.push(`residential_address.${k}: must not be empty`);
+    for (const k of ["line1", "city", "postcode"] as const) if (typeof addr[k] !== "string") p.push(`residential_address.${k}: must be a string`);
+    if (addr.line2 !== undefined && typeof addr.line2 !== "string") p.push("residential_address.line2: must be a string");
     if (!COUNTRY(addr.country)) p.push("residential_address.country: must be a two-letter ISO 3166 code");
   }
   // national_id
@@ -87,7 +101,7 @@ export function validateCustomerRecord(record: unknown): Problems {
     if (!ACCOUNT_KINDS.includes(String(acc.type))) p.push(`account.type: must be one of ${ACCOUNT_KINDS.join(", ")}`);
     if (typeof acc.currency !== "string" || !/^[A-Z]{3}$/.test(acc.currency)) p.push("account.currency: must be a three-letter ISO 4217 code, e.g. GBP");
     if (!DATE(acc.opened_on)) p.push("account.opened_on: must be a date in YYYY-MM-DD form");
-    if (!UINT(acc.balance_cents)) p.push("account.balance_cents: must be a non-negative integer");
+    if (!INT(acc.balance_cents) || Math.abs(Number(acc.balance_cents)) > SAFE_I64) p.push("account.balance_cents: must be an integer");
   }
   // employment
   const emp = r.employment as Record<string, unknown> | null;
@@ -124,8 +138,8 @@ export function validateRules(rules: unknown): Problems {
       if (!Array.isArray(v) || v.length === 0 || v.some((x) => !COUNTRY(x))) {
         p.push(`'${k}' must be a non-empty array of two-letter ISO 3166 codes, e.g. ["GB", "IE"]`);
       }
-    } else if (!UINT(v)) {
-      p.push(`'${k}' must be a non-negative integer`);
+    } else if (!INT(v) || (v as number) > (k === 'min_age' || k === 'account_open_min_months' ? U32_MAX : SAFE_I64) || (k !== 'min_balance_cents' && (v as number) < 0)) {
+      p.push(`'${k}' must be a non-negative integer${k === "min_age" || k === "account_open_min_months" ? " (max 4294967295)" : ""}`);
     }
   }
   // The contract rejects a rules object where every rule is absent — that call would burn credits.
