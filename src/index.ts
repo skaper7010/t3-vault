@@ -145,6 +145,13 @@ server.tool(
       });
     } catch (err) {
       const msg = String((err as Error).message ?? err);
+      if (/HTTP 401/.test(msg)) {
+        throw new Error(
+          "The node rejected the agent's credentials (HTTP 401). vault_ask needs an ORG AGENT key " +
+          "(created via: npx -p @terminal3/t3n-sdk t3n agent create --org <orgDid> --name <name> --env testnet --json, key shown once) " +
+          "in AGENT_API_KEY — not the tenant developer key. Original error: " + msg.slice(0, 160),
+        );
+      }
       if (/HTTP 403/.test(msg)) {
         throw new Error(
           "The node refused the agent's call (HTTP 403; the SDK hides the reason). The three known causes:\n" +
