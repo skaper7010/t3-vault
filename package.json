@@ -1,0 +1,32 @@
+{
+  "name": "t3-vault",
+  "version": "0.1.0",
+  "description": "Private sealed vault for AI agents on the Terminal 3 Network (T3N) — agents ask yes/no questions about sensitive data without ever seeing it.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test dist/*.test.js",
+    "build": "tsc"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@terminal3/t3n-sdk": "^5.47.1",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "bin": {
+    "t3-vault": "./dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  },
+  "prepare": "tsc",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "repository": "github:skaper7010/t3-vault"
+}

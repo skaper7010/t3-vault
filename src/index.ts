@@ -1,0 +1,153 @@
+// t3-vault MCP server — private sealed vault tools for AI agents on T3N.
+// Run: T3N_API_KEY=... npx t3-vault   (stdio MCP)
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import {
+  getOwnerSession,
+  getAgentSession,
+  agentInvoke,
+  registerVaultContract,
+  DEFAULT_TAIL,
+} from "./t3n.js";
+
+const server = new McpServer(
+  { name: "t3-vault", version: "0.1.0" },
+  {
+    instructions:
+      "Private sealed vault on the Terminal 3 Network. Store a person's sensitive record with vault_store, " +
+      "then answer compliance questions with vault_ask — the calling agent never sees the underlying data, " +
+      "only yes/no answers computed inside a hardware-sealed enclave.",
+  },
+);
+
+server.tool(
+  "vault_whoami",
+  "Show the tenant DID this server is authenticated as, the vault contract name and version.",
+  {},
+  async () => {
+    const s = await getOwnerSession();
+    return {
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify({
+          tenantDid: s.tenantDid,
+          contract: s.contractName,
+          version: s.contractVersion,
+          tail: DEFAULT_TAIL,
+        }, null, 2),
+      }],
+    };
+  },
+);
+
+server.tool(
+  "vault_store",
+  "Store a person's private record (KYC profile, identity document fields, financials) into the sealed vault. " +
+  "The record becomes unreadable to everyone afterwards — including the caller. Only yes/no questions are possible.",
+  { record: z.record(z.string(), z.unknown()).describe("The private record as a structured JSON object, e.g. {full_name, date_of_birth, national_id:{...}, account:{...}}") },
+  async ({ record }) => {
+    const s = await getOwnerSession();
+    const stored = await s.t3n.executeAndDecode({
+      contract_id: s.contractName,
+      contract_version: s.contractVersion,
+      function_name: "store",
+      input: record,
+    });
+    return {
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify({
+          stored: true,
+          sealed_for: s.tenantDid,
+          note: "The record is now sealed inside the enclave. Nobody — including this server — can read it back. Use vault_ask for yes/no questions and vault_grant to let another agent ask them.",
+        }, null, 2),
+      }],
+    };
+  },
+);
+
+server.tool(
+  "vault_grant",
+  "Delegate a single vault function (usually 'check') to another agent DID, scoped to this contract. " +
+  "The grant is the whole authorization: without it the node refuses the agent's call.",
+  {
+    agentDid: z.string().describe("The grantee agent's DID, e.g. did:t3n:..."),
+    functionName: z.enum(["check", "store", "forget"]).default("check").describe("Exactly one function per grant row."),
+  },
+  async ({ agentDid, functionName }) => {
+    const s = await getOwnerSession();
+    const { fanOutGrant } = await import("@terminal3/t3n-sdk");
+    await s.t3n.updateMemberDelegation(
+      fanOutGrant(
+        { grantee: agentDid, contract_id: s.contractName, version_req: s.contractVersion, scopes: [], allowed_hosts: [] },
+        [functionName],
+      ),
+    );
+    return {
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify({
+          granted: true,
+          grantee: agentDid,
+          function: functionName,
+          contract: s.contractName,
+          version: s.contractVersion,
+          note: "Grants expire after 90 days by default; renew with the same call.",
+        }, null, 2),
+      }],
+    };
+  },
+);
+
+server.tool(
+  "vault_ask",
+  "Ask the sealed vault a rules question about a stored record and get yes/no answers only. " +
+  "Runs as the configured agent (AGENT_API_KEY) on behalf of the record owner (T3N_TENANT_DID), billing the agent's own credits. " +
+  "The agent cannot see or retrieve the underlying record.",
+  {
+    rules: z.record(z.string(), z.unknown()).describe("Rules to evaluate, e.g. {min_age:18, residency_in:['GB'], kyc_verified:true, min_monthly_income_cents:300000}"),
+    agentApiKey: z.string().optional().describe("Agent key (t3n_key_...). Defaults to AGENT_API_KEY env."),
+    piiDid: z.string().optional().describe("Record owner's DID. Defaults to T3N_TENANT_DID env."),
+  },
+  async ({ rules, agentApiKey, piiDid }) => {
+    const apiKey = agentApiKey ?? process.env.AGENT_API_KEY;
+    if (!apiKey) throw new Error("AGENT_API_KEY is not set and no agentApiKey was passed.");
+    const ownerDid = piiDid ?? process.env.T3N_TENANT_DID;
+    if (!ownerDid) throw new Error("T3N_TENANT_DID is not set and no piiDid was passed.");
+    const s = await getOwnerSession(); // for contract name/version consistency
+    const result = await agentInvoke({
+      apiKey,
+      contractId: s.contractName,
+      contractVersion: s.contractVersion,
+      functionName: "check",
+      piiDid: ownerDid,
+      input: { rules },
+    });
+    return {
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify({ answers: (result as { answers?: unknown }).answers ?? result, pii_exposed: false }, null, 2),
+      }],
+    };
+  },
+);
+
+server.tool(
+  "vault_audit",
+  "Read the tamper-evident activity log: who called what, on whose behalf, with what outcome.",
+  { limit: z.number().int().min(1).max(100).default(20) },
+  async ({ limit }) => {
+    const s = await getOwnerSession();
+    const page = await s.t3n.getActivityLog({ limit });
+    const rows = (page.entries ?? []).map((e) => ({
+      actor: e.actor, on_behalf_of: e.on_behalf_of, function: e.function,
+      outcome: e.outcome, caller_type: e.caller_type, custom: e.custom,
+    }));
+    return { content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }] };
+  },
+);
+
+const transport = new StdioServerTransport();
+await server.connect(transport);
