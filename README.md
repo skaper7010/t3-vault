@@ -101,6 +101,13 @@ npx -p @terminal3/t3n-sdk t3n agent fund --agent <agentDid> --amount 20000000 --
 # 4. point your MCP client at t3-vault (env above) and go
 ```
 
+## Multi-agent
+
+One vault serves many agents: the owner grants `check` per agent DID (`vault_grant`), grants merge
+(the SDK read-merges the delegation document, so existing agents keep access), each agent pays for its
+own calls, and the audit trail shows exactly which agent asked what, on whose behalf. Verified with two
+org agents against the same sealed record.
+
 ## Architecture notes
 
 - **Local-first**: the server runs on your machine with your key. Your private records go from
