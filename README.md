@@ -59,7 +59,7 @@ Or add it to Claude Code / Cursor / any MCP client (note the `t3-vault-server` b
 |---|---|
 | `vault_whoami` | Show the authenticated tenant DID and the vault contract. |
 | `vault_store` | Seal a private record into the vault. Irreversible read: nobody can read it back. |
-| `vault_grant` | Delegate `check` (or `store`/`forget`) to another agent's DID — scoped, revocable, 90-day expiry. |
+| `vault_grant` | Delegate the `check` function to another agent's DID — scoped, revocable, 90-day expiry. The contract reserves `store`/`forget` for the data owner acting for themselves. |
 | `vault_ask` | Ask rules questions as the agent; get yes/no answers, billed to the agent's credits. |
 | `vault_audit` | Read the tamper-evident activity log of every vault operation. |
 
