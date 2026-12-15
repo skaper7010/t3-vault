@@ -32,17 +32,17 @@ without ever being able to learn their name, passport number or balance.
 ```bash
 # needs Node 18+, and a free T3N developer key (self-serve, instant):
 #   https://www.terminal3.io/claim-page  →  export T3N_API_KEY="t3n_key_..."
-npx github:skaper7010/t3-vault whoami
+npx -y github:skaper7010/t3-vault whoami          # CLI: check your identity
 ```
 
-Or add it to Claude Code / Cursor / any MCP client:
+Or add it to Claude Code / Cursor / any MCP client (note the `t3-vault-server` bin — that's the MCP server; the plain `t3-vault` bin is the CLI):
 
 ```json
 {
   "mcpServers": {
     "t3-vault": {
       "command": "npx",
-      "args": ["-y", "github:skaper7010/t3-vault"],
+      "args": ["-y", "github:skaper7010/t3-vault", "t3-vault-server"],
       "env": {
         "T3N_API_KEY": "<your developer key>",
         "AGENT_API_KEY": "<your agent key>",
@@ -91,7 +91,7 @@ export T3N_API_KEY="t3n_key_..."
 # 2. register the reference vault contract (Rust→WASM, built once)
 git clone https://github.com/Terminal-3/agent-vault-starter
 (cd agent-vault-starter && cargo build --target wasm32-wasip2 --release)
-npx github:skaper7010/t3-vault register-contract --wasm ./agent-vault-starter/target/wasm32-wasip2/release/agent_vault_starter.wasm
+npx -y github:skaper7010/t3-vault register-contract --wasm ./agent-vault-starter/target/wasm32-wasip2/release/agent_vault_starter.wasm
 
 # 3. create + fund an agent (its own DID, its own credits, its own audit trail)
 npx -p @terminal3/t3n-sdk t3n org create --name "my-agents" --env testnet --json
