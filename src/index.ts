@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // t3-vault MCP server — private sealed vault tools for AI agents on T3N.
 // Run: T3N_API_KEY=... npx t3-vault   (stdio MCP)
 

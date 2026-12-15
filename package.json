@@ -19,7 +19,8 @@
     "zod": "^4.6.7"
   },
   "bin": {
-    "t3-vault": "./dist/cli.js"
+    "t3-vault": "./dist/cli.js",
+    "t3-vault-server": "./dist/index.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.12"

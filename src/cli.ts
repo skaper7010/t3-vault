@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // t3-vault CLI — setup helpers. Usage: t3-vault <command>
 import {
   getOwnerSession,
