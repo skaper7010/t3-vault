@@ -134,3 +134,18 @@ if (process.argv.includes("--check")) {
   });
   console.log("check:", JSON.stringify(result));
 }
+
+if (process.argv.includes("--check2")) {
+  const r2 = await invoke({
+    baseUrl: getNodeUrl(),
+    apiKey: process.env.AGENT_API_KEY!,
+    request: {
+      contract_id: contractName,
+      contract_version: contractVersionLatest,
+      function_name: "check",
+      pii_did: tenantDid,
+      input: { rules: { min_age: 25, kyc_verified: true, min_monthly_income_cents: 100000 } },
+    },
+  });
+  console.log("check2:", JSON.stringify(r2));
+}
