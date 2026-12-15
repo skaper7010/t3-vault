@@ -3,3 +3,7 @@ dist/
 customer.json
 rules.json
 *.log
+store-test.ts
+zod-test.ts
+usage.ts
+src/store-harness.ts
