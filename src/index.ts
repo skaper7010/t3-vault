@@ -6,9 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   getOwnerSession,
-  getAgentSession,
   agentInvoke,
-  registerVaultContract,
   DEFAULT_TAIL,
 } from "./t3n.js";
 
@@ -49,12 +47,28 @@ server.tool(
   { record: z.record(z.string(), z.unknown()).describe("The private record as a structured JSON object, e.g. {full_name, date_of_birth, national_id:{...}, account:{...}}") },
   async ({ record }) => {
     const s = await getOwnerSession();
-    const stored = await s.t3n.executeAndDecode({
-      contract_id: s.contractName,
-      contract_version: s.contractVersion,
-      function_name: "store",
-      input: record,
-    });
+    let stored;
+    try {
+      stored = await s.t3n.executeAndDecode({
+        contract_id: s.contractName,
+        contract_version: s.contractVersion,
+        function_name: "store",
+        input: record,
+      });
+    } catch (err) {
+      const msg = String((err as Error).message ?? err);
+      if (/not a customer record|invalid record/i.test(msg)) {
+        throw new Error(
+          "The vault contract rejected this record: it must match the CustomerRecord schema " +
+          "(full_name, date_of_birth, nationality, residential_address{line1,city,postcode,country}, " +
+          "email, phone, national_id{type:'passport'|'national_id_card'|'driving_licence', number, issuing_country, expires_on}, " +
+          "kyc{status:'verified'|'pending'|'rejected', verified_on?}, account{iban, sort_code, account_number, " +
+          "type:'current'|'savings', currency, opened_on, balance_cents}, employment{status:'employed'|'self_employed'|'unemployed'|'retired', employer?, monthly_net_income_cents}, " +
+          "tax_residency). No extra fields. See README for a full example. Original error: " + msg.slice(0, 200),
+        );
+      }
+      throw err;
+    }
     return {
       content: [{
         type: "text" as const,

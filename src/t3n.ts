@@ -80,9 +80,16 @@ export async function registerVaultContract(
   wasmPath: string,
 ): Promise<{ contractId?: number; contractName: string }> {
   const wasm = await readFile(wasmPath);
-  const result = await tenant.contracts.register({ tail, version, wasm });
-  const contractId = result.contract_id;
   const contractName = `z:${tenantDid.replace(/^did:t3n:/, "")}:${tail}`;
+  let contractId: number | undefined;
+  try {
+    const result = await tenant.contracts.register({ tail, version, wasm });
+    contractId = result.contract_id;
+  } catch (err) {
+    // Safe to re-run: this version is already registered — nothing to do.
+    if (!/not higher than current version/i.test(String((err as Error).message))) throw err;
+    return { contractId: undefined, contractName };
+  }
   const acl = { writers: { only: [contractId] }, readers: { only: [contractId] } };
   try {
     await tenant.maps.create({ tail, visibility: "private", ...acl });

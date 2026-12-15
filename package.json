@@ -29,5 +29,8 @@
     "dist",
     "README.md"
   ],
-  "repository": "github:skaper7010/t3-vault"
+  "repository": "github:skaper7010/t3-vault",
+  "engines": {
+    "node": ">=18"
+  }
 }
